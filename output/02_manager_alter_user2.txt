@@ -1,0 +1,55 @@
+
+SQL*Plus: Release 23.26.4.0.0 - Production on Wed Dec 16 22:03:03 2026
+Version 23.26.4.0.0
+
+Copyright (c) 1982, 2026, Oracle.  All rights reserved.
+
+Last Successful login time: Wed Dec 16 2026 22:03:02 +02:00
+
+Connected to:
+Oracle AI Database 26ai Free Release 23.26.4.0.0 - Develop, Learn, and Run for Free
+Version 23.26.4.0.0
+
+SQL> SET FEEDBACK ON
+SQL> SET TAB OFF
+SQL> SET LINESIZE 200
+SQL> SET PAGESIZE 100
+SQL> 
+SQL> -- 1) Lock the account
+SQL> ALTER USER user2 ACCOUNT LOCK;
+
+User altered.
+
+SQL> 
+SQL> -- (Optional, in another window while it is locked:
+SQL> --    sqlplus user2/User2_123@localhost:1521/FREEPDB1
+SQL> --    ERROR: ORA-28000: The account is locked.)
+SQL> 
+SQL> -- 2) Unlock it again, so USER2 can work in the next scripts
+SQL> ALTER USER user2 ACCOUNT UNLOCK;
+
+User altered.
+
+SQL> 
+SQL> -- 3) Change USER2's quota on its default tablespace
+SQL> ALTER USER user2 QUOTA 10M ON users;
+
+User altered.
+
+SQL> 
+SQL> -- 4) Current session's username, SID and SERIAL#
+SQL> COLUMN username FORMAT A15
+SQL> PROMPT === Current Manager session (V$SESSION) ===
+=== Current Manager session (V$SESSION) ===
+SQL> SELECT username, sid, serial#
+  2  FROM   v$session
+  3  WHERE  sid = SYS_CONTEXT('USERENV', 'SID');
+
+USERNAME               SID    SERIAL#
+--------------- ---------- ----------
+MANAGER_USER           210      41764
+
+1 row selected.
+
+SQL> Disconnected from Oracle AI Database 26ai Free Release 23.26.4.0.0 - Develop, Learn, and Run for Free
+Version 23.26.4.0.0

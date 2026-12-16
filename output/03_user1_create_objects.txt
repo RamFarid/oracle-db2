@@ -1,0 +1,681 @@
+
+SQL*Plus: Release 23.26.4.0.0 - Production on Wed Dec 16 22:03:03 2026
+Version 23.26.4.0.0
+
+Copyright (c) 1982, 2026, Oracle.  All rights reserved.
+
+
+Connected to:
+Oracle AI Database 26ai Free Release 23.26.4.0.0 - Develop, Learn, and Run for Free
+Version 23.26.4.0.0
+
+SQL> SET FEEDBACK ON
+SQL> SET TAB OFF
+SQL> SET LINESIZE 200
+SQL> SET PAGESIZE 100
+SQL> SET SERVEROUTPUT ON
+SQL> 
+SQL> /* ---------------------------------------------------------------------------
+>    0) ADMIN OPTION in action: USER1 received CREATE SESSION WITH ADMIN OPTION
+SQL>       from the Manager, so USER1 can grant it to USER2.
+SQL>    --------------------------------------------------------------------------- */
+SQL> GRANT CREATE SESSION TO user2;
+
+Grant succeeded.
+
+SQL> 
+SQL> /* ---------------------------------------------------------------------------
+>    1) Sequences: one per table, used as the primary-key DEFAULT.
+SQL>       NOCACHE keeps the generated IDs gap-free, so the demo IDs used in
+SQL>       later scripts (Item 1..8, Supplier 1..6) are predictable.
+SQL>    --------------------------------------------------------------------------- */
+SQL> CREATE SEQUENCE items_seq         START WITH 1 INCREMENT BY 1 NOCACHE;
+
+Sequence created.
+
+SQL> CREATE SEQUENCE suppliers_seq     START WITH 1 INCREMENT BY 1 NOCACHE;
+
+Sequence created.
+
+SQL> CREATE SEQUENCE shipments_seq     START WITH 1 INCREMENT BY 1 NOCACHE;
+
+Sequence created.
+
+SQL> CREATE SEQUENCE shipments_log_seq START WITH 1 INCREMENT BY 1 NOCACHE;
+
+Sequence created.
+
+SQL> 
+SQL> /* ---------------------------------------------------------------------------
+>    2) Reference tables
+SQL>    --------------------------------------------------------------------------- */
+SQL> CREATE TABLE items (
+  2      ItemID          NUMBER(6)     DEFAULT items_seq.NEXTVAL
+  3                                    CONSTRAINT items_pk PRIMARY KEY,
+  4      Name            VARCHAR2(60)  CONSTRAINT items_name_nn NOT NULL,
+  5      Category        VARCHAR2(30)  CONSTRAINT items_category_nn NOT NULL,
+  6      UnitCost        NUMBER(10,2)  CONSTRAINT items_unitcost_nn NOT NULL,
+  7      StockQuantity   NUMBER(8)     DEFAULT 0
+  8                                    CONSTRAINT items_stock_nn NOT NULL,
+  9      IsDiscontinued  NUMBER(1)     DEFAULT 0
+ 10                                    CONSTRAINT items_discont_nn NOT NULL,
+ 11      CONSTRAINT items_name_uk      UNIQUE (Name),
+ 12      CONSTRAINT items_unitcost_ck  CHECK (UnitCost > 0),
+ 13      CONSTRAINT items_stock_ck     CHECK (StockQuantity >= 0),
+ 14      CONSTRAINT items_discont_ck   CHECK (IsDiscontinued IN (0, 1))  -- 1 = can no longer be ordered
+ 15  );
+
+Table created.
+
+SQL> 
+SQL> CREATE TABLE suppliers (
+  2      SupplierID      NUMBER(6)     DEFAULT suppliers_seq.NEXTVAL
+  3                                    CONSTRAINT suppliers_pk PRIMARY KEY,
+  4      Name            VARCHAR2(60)  CONSTRAINT suppliers_name_nn NOT NULL,
+  5      Phone           VARCHAR2(20)  CONSTRAINT suppliers_phone_nn NOT NULL,
+  6      CONSTRAINT suppliers_phone_uk UNIQUE (Phone),
+  7      CONSTRAINT suppliers_phone_ck CHECK (REGEXP_LIKE(Phone, '^\+?[0-9 ]{7,20}$'))
+  8  );
+
+Table created.
+
+SQL> 
+SQL> /* ---------------------------------------------------------------------------
+>    3) Transaction table: Shipments = inbound deliveries from suppliers.
+SQL>       Rule TotalCost = Quantity x UnitCost: the procedure computes it, and
+SQL>       every direct INSERT in these scripts computes it from Items.UnitCost.
+SQL>    --------------------------------------------------------------------------- */
+SQL> CREATE TABLE shipments (
+  2      ShipmentID      NUMBER(8)     DEFAULT shipments_seq.NEXTVAL
+  3                                    CONSTRAINT shipments_pk PRIMARY KEY,
+  4      ItemID          NUMBER(6)     CONSTRAINT shipments_item_nn NOT NULL,
+  5      SupplierID      NUMBER(6)     CONSTRAINT shipments_supplier_nn NOT NULL,
+  6      ShipDate        DATE          DEFAULT SYSDATE
+  7                                    CONSTRAINT shipments_shipdate_nn NOT NULL,
+  8      Quantity        NUMBER(8)     CONSTRAINT shipments_qty_nn NOT NULL,
+  9      TotalCost       NUMBER(10,2)  CONSTRAINT shipments_totalcost_nn NOT NULL,
+ 10      CONSTRAINT shipments_item_fk     FOREIGN KEY (ItemID)     REFERENCES items (ItemID),
+ 11      CONSTRAINT shipments_supplier_fk FOREIGN KEY (SupplierID) REFERENCES suppliers (SupplierID),
+ 12      CONSTRAINT shipments_qty_ck       CHECK (Quantity > 0),
+ 13      CONSTRAINT shipments_totalcost_ck CHECK (TotalCost > 0),
+ 14      CONSTRAINT shipments_shipdate_ck  CHECK (ShipDate >= DATE '2000-01-01')
+ 15  );
+
+Table created.
+
+SQL> 
+SQL> -- Indexes on the foreign keys: used by the joins, and they stop an update of
+SQL> -- a parent key from locking the whole Shipments table.
+SQL> CREATE INDEX shipments_item_ix     ON shipments (ItemID);
+
+Index created.
+
+SQL> CREATE INDEX shipments_supplier_ix ON shipments (SupplierID);
+
+Index created.
+
+SQL> 
+SQL> /* ---------------------------------------------------------------------------
+>    4) Log table for part (k): <Transaction table>_LOG
+SQL>    --------------------------------------------------------------------------- */
+SQL> CREATE TABLE shipments_log (
+  2      LogID           NUMBER(10)    DEFAULT shipments_log_seq.NEXTVAL
+  3                                    CONSTRAINT shipments_log_pk PRIMARY KEY,
+  4      ShipmentID      NUMBER(8)     CONSTRAINT shipments_log_shipment_nn NOT NULL,
+  5      ActionType      VARCHAR2(6)   CONSTRAINT shipments_log_action_nn NOT NULL,
+  6      ActionTime      TIMESTAMP     DEFAULT SYSTIMESTAMP
+  7                                    CONSTRAINT shipments_log_time_nn NOT NULL,
+  8      CONSTRAINT shipments_log_action_ck CHECK (ActionType IN ('INSERT', 'UPDATE'))
+  9  );
+
+Table created.
+
+SQL> 
+SQL> /* ---------------------------------------------------------------------------
+>    5) Reference data
+SQL>       Items: 4 categories. Initial stock is chosen so the report shows all
+SQL>       three labels: Fax Machine is marked discontinued in script 06 (after
+SQL>       its historical shipments are loaded); USB-C Cable and Steel Shelf Unit
+SQL>       stay below 20 (LOW STOCK); the rest are IN STOCK.
+SQL>    --------------------------------------------------------------------------- */
+SQL> -- ItemIDs are assigned 1..8 in this order (comments stay on their own lines:
+SQL> -- in SQL*Plus a "-- comment" after the ";" stops the ";" ending the statement).
+SQL> --   1 Laptop Stand, 2 USB-C Cable 1m (low stock), 3 Office Chair,
+SQL> --   4 Steel Shelf Unit (low stock), 5 Cardboard Box Large, 6 Bubble Wrap Roll,
+SQL> --   7 Cordless Drill, 8 Fax Machine (discontinued in script 06)
+SQL> INSERT INTO items (Name, Category, UnitCost, StockQuantity, IsDiscontinued)
+  2  VALUES ('Laptop Stand',        'Electronics',  45.00, 120, 0);
+
+1 row created.
+
+SQL> INSERT INTO items (Name, Category, UnitCost, StockQuantity, IsDiscontinued)
+  2  VALUES ('USB-C Cable 1m',      'Electronics',   6.50,  15, 0);
+
+1 row created.
+
+SQL> INSERT INTO items (Name, Category, UnitCost, StockQuantity, IsDiscontinued)
+  2  VALUES ('Office Chair',        'Furniture',   180.00,  35, 0);
+
+1 row created.
+
+SQL> INSERT INTO items (Name, Category, UnitCost, StockQuantity, IsDiscontinued)
+  2  VALUES ('Steel Shelf Unit',    'Furniture',   220.00,  12, 0);
+
+1 row created.
+
+SQL> INSERT INTO items (Name, Category, UnitCost, StockQuantity, IsDiscontinued)
+  2  VALUES ('Cardboard Box Large', 'Packaging',     1.20, 800, 0);
+
+1 row created.
+
+SQL> INSERT INTO items (Name, Category, UnitCost, StockQuantity, IsDiscontinued)
+  2  VALUES ('Bubble Wrap Roll',    'Packaging',    14.00,  60, 0);
+
+1 row created.
+
+SQL> INSERT INTO items (Name, Category, UnitCost, StockQuantity, IsDiscontinued)
+  2  VALUES ('Cordless Drill',      'Tools',        95.00,  25, 0);
+
+1 row created.
+
+SQL> INSERT INTO items (Name, Category, UnitCost, StockQuantity, IsDiscontinued)
+  2  VALUES ('Fax Machine',         'Electronics', 150.00,   5, 0);
+
+1 row created.
+
+SQL> 
+SQL> -- SupplierIDs 1..6. Sinai Logistics (6) gets no shipments: it shows
+SQL> -- fn_total_cost_by_supplier returning 0 and the LEFT JOIN of the part (g) query.
+SQL> INSERT INTO suppliers (Name, Phone) VALUES ('Delta Electronics Supply',   '+20 2 2345 6701');
+
+1 row created.
+
+SQL> INSERT INTO suppliers (Name, Phone) VALUES ('Nile Office Furniture',      '+20 2 2345 6702');
+
+1 row created.
+
+SQL> INSERT INTO suppliers (Name, Phone) VALUES ('Cairo Packaging Co.',        '+20 3 4567 8803');
+
+1 row created.
+
+SQL> INSERT INTO suppliers (Name, Phone) VALUES ('Pyramid Tools Trading',      '+20 2 3456 7804');
+
+1 row created.
+
+SQL> INSERT INTO suppliers (Name, Phone) VALUES ('Alexandria General Imports', '+20 3 5678 9905');
+
+1 row created.
+
+SQL> INSERT INTO suppliers (Name, Phone) VALUES ('Sinai Logistics',            '+20 69 360 1106');
+
+1 row created.
+
+SQL> 
+SQL> COMMIT;
+
+Commit complete.
+
+SQL> 
+SQL> /* ---------------------------------------------------------------------------
+>    6) Functions - part (d)
+SQL>       Totals and averages return 0 when nothing matches (NVL).
+SQL>    --------------------------------------------------------------------------- */
+SQL> 
+SQL> -- d1) Average shipment TotalCost for a given Item Category (case-insensitive)
+SQL> CREATE OR REPLACE FUNCTION fn_avg_cost_by_category (
+  2      p_category IN items.Category%TYPE
+  3  ) RETURN NUMBER
+  4  AS
+  5      v_avg NUMBER;
+  6  BEGIN
+  7      SELECT NVL(ROUND(AVG(s.TotalCost), 2), 0)
+  8      INTO   v_avg
+  9      FROM   shipments s
+ 10      JOIN   items i ON i.ItemID = s.ItemID
+ 11      WHERE  UPPER(i.Category) = UPPER(TRIM(p_category));
+ 12  
+ 13      RETURN v_avg;
+ 14  END fn_avg_cost_by_category;
+ 15  /
+
+Function created.
+
+SQL> SHOW ERRORS
+No errors.
+SQL> 
+SQL> -- d2) Total cost of all shipments from a given Supplier
+SQL> CREATE OR REPLACE FUNCTION fn_total_cost_by_supplier (
+  2      p_supplier_id IN suppliers.SupplierID%TYPE
+  3  ) RETURN NUMBER
+  4  AS
+  5      v_total NUMBER;
+  6  BEGIN
+  7      SELECT NVL(SUM(s.TotalCost), 0)
+  8      INTO   v_total
+  9      FROM   shipments s
+ 10      WHERE  s.SupplierID = p_supplier_id;
+ 11  
+ 12      RETURN v_total;
+ 13  END fn_total_cost_by_supplier;
+ 14  /
+
+Function created.
+
+SQL> SHOW ERRORS
+No errors.
+SQL> 
+SQL> -- d3) Most shipped Item by total quantity; returns the item Name.
+SQL> --     Ties go to the smallest ItemID. Returns NULL when there are no shipments.
+SQL> CREATE OR REPLACE FUNCTION fn_most_shipped_item
+  2  RETURN VARCHAR2
+  3  AS
+  4      v_name items.Name%TYPE;
+  5  BEGIN
+  6      SELECT i.Name
+  7      INTO   v_name
+  8      FROM   shipments s
+  9      JOIN   items i ON i.ItemID = s.ItemID
+ 10      GROUP  BY i.ItemID, i.Name
+ 11      ORDER  BY SUM(s.Quantity) DESC, i.ItemID ASC
+ 12      FETCH FIRST 1 ROW ONLY;
+ 13  
+ 14      RETURN v_name;
+ 15  EXCEPTION
+ 16      WHEN NO_DATA_FOUND THEN
+ 17          RETURN NULL;
+ 18  END fn_most_shipped_item;
+ 19  /
+
+Function created.
+
+SQL> SHOW ERRORS
+No errors.
+SQL> 
+SQL> /* ---------------------------------------------------------------------------
+>    7) Stored procedure - part (e)
+SQL>       Every rule stops with its own error code:
+SQL>         -20004  quantity missing, not positive, or not a whole number
+SQL>         -20002  item does not exist
+SQL>         -20001  item is discontinued (IsDiscontinued = 1)
+SQL>         -20003  supplier does not exist
+SQL>       On success: inserts the shipment (ShipDate = SYSDATE,
+SQL>       TotalCost = quantity x UnitCost) and adds p_quantity to StockQuantity.
+SQL>       It does NOT commit: the calling block decides.
+SQL>    --------------------------------------------------------------------------- */
+SQL> CREATE OR REPLACE PROCEDURE register_shipment (
+  2      p_item_id     IN shipments.ItemID%TYPE,
+  3      p_supplier_id IN shipments.SupplierID%TYPE,
+  4      p_quantity    IN shipments.Quantity%TYPE
+  5  )
+  6  AS
+  7      v_item_name      items.Name%TYPE;
+  8      v_unit_cost      items.UnitCost%TYPE;
+  9      v_discontinued   items.IsDiscontinued%TYPE;
+ 10      v_supplier_count NUMBER;
+ 11      v_shipment_id    shipments.ShipmentID%TYPE;
+ 12      v_total_cost     shipments.TotalCost%TYPE;
+ 13  BEGIN
+ 14      -- Rule: a positive whole quantity
+ 15      IF p_quantity IS NULL OR p_quantity <= 0 OR p_quantity <> TRUNC(p_quantity) THEN
+ 16          RAISE_APPLICATION_ERROR(-20004,
+ 17              'Invalid quantity (' || NVL(TO_CHAR(p_quantity), 'NULL') ||
+ 18              '): it must be a whole number greater than 0.');
+ 19      END IF;
+ 20  
+ 21      -- Rule: the item exists. FOR UPDATE locks the item row, so the stock
+ 22      -- increase below cannot be lost to a concurrent call.
+ 23      BEGIN
+ 24          SELECT Name, UnitCost, IsDiscontinued
+ 25          INTO   v_item_name, v_unit_cost, v_discontinued
+ 26          FROM   items
+ 27          WHERE  ItemID = p_item_id
+ 28          FOR UPDATE;
+ 29      EXCEPTION
+ 30          WHEN NO_DATA_FOUND THEN
+ 31              RAISE_APPLICATION_ERROR(-20002,
+ 32                  'Item ' || NVL(TO_CHAR(p_item_id), 'NULL') || ' does not exist.');
+ 33      END;
+ 34  
+ 35      -- Rule: the item can still be ordered
+ 36      IF v_discontinued = 1 THEN
+ 37          RAISE_APPLICATION_ERROR(-20001,
+ 38              'Item ' || p_item_id || ' (' || v_item_name ||
+ 39              ') is discontinued and can no longer be ordered.');
+ 40      END IF;
+ 41  
+ 42      -- Rule: the supplier exists
+ 43      SELECT COUNT(*)
+ 44      INTO   v_supplier_count
+ 45      FROM   suppliers
+ 46      WHERE  SupplierID = p_supplier_id;
+ 47  
+ 48      IF v_supplier_count = 0 THEN
+ 49          RAISE_APPLICATION_ERROR(-20003,
+ 50              'Supplier ' || NVL(TO_CHAR(p_supplier_id), 'NULL') || ' does not exist.');
+ 51      END IF;
+ 52  
+ 53      -- All rules passed: record the shipment and receive the stock
+ 54      v_total_cost := p_quantity * v_unit_cost;
+ 55  
+ 56      INSERT INTO shipments (ItemID, SupplierID, ShipDate, Quantity, TotalCost)
+ 57      VALUES (p_item_id, p_supplier_id, SYSDATE, p_quantity, v_total_cost)
+ 58      RETURNING ShipmentID INTO v_shipment_id;
+ 59  
+ 60      UPDATE items
+ 61      SET    StockQuantity = StockQuantity + p_quantity
+ 62      WHERE  ItemID = p_item_id;
+ 63  
+ 64      DBMS_OUTPUT.PUT_LINE('Shipment ' || v_shipment_id || ' registered: ' ||
+ 65                           p_quantity || ' x ' || v_item_name ||
+ 66                           ' = ' || TO_CHAR(v_total_cost, 'FM999,999,990.00') ||
+ 67                           '. Stock increased by ' || p_quantity || '.');
+ 68  END register_shipment;
+ 69  /
+
+Procedure created.
+
+SQL> SHOW ERRORS
+No errors.
+SQL> 
+SQL> /* ---------------------------------------------------------------------------
+>    8) Views - part (h)
+SQL>    --------------------------------------------------------------------------- */
+SQL> CREATE OR REPLACE VIEW v_shipments_details AS
+  2  SELECT s.ShipmentID,
+  3         s.ShipDate,
+  4         s.ItemID,
+  5         i.Name       AS ItemName,
+  6         i.Category,
+  7         s.SupplierID,
+  8         sp.Name      AS SupplierName,
+  9         s.Quantity,
+ 10         s.TotalCost
+ 11  FROM   shipments s
+ 12  JOIN   items     i  ON i.ItemID      = s.ItemID
+ 13  JOIN   suppliers sp ON sp.SupplierID = s.SupplierID;
+
+View created.
+
+SQL> 
+SQL> CREATE OR REPLACE VIEW v_shipments_summary AS
+  2  SELECT i.Category,
+  3         COUNT(s.ShipmentID) AS NumShipments,
+  4         SUM(s.Quantity)     AS TotalQuantity,
+  5         SUM(s.TotalCost)    AS TotalCost
+  6  FROM   shipments s
+  7  JOIN   items     i ON i.ItemID = s.ItemID
+  8  GROUP  BY i.Category;
+
+View created.
+
+SQL> 
+SQL> /* ---------------------------------------------------------------------------
+>    9) Trigger - part (k)
+SQL>       Runs with USER1's rights, so USER2's inserts and updates are logged
+SQL>       although USER2 has no privilege on Shipments_LOG.
+SQL>    --------------------------------------------------------------------------- */
+SQL> CREATE OR REPLACE TRIGGER trg_shipments_log
+  2  AFTER INSERT OR UPDATE ON shipments
+  3  FOR EACH ROW
+  4  BEGIN
+  5      IF INSERTING THEN
+  6          INSERT INTO shipments_log (ShipmentID, ActionType)
+  7          VALUES (:NEW.ShipmentID, 'INSERT');
+  8      ELSIF UPDATING THEN
+  9          INSERT INTO shipments_log (ShipmentID, ActionType)
+ 10          VALUES (:NEW.ShipmentID, 'UPDATE');
+ 11      END IF;
+ 12  END;
+ 13  /
+
+Trigger created.
+
+SQL> SHOW ERRORS
+No errors.
+SQL> 
+SQL> /* ---------------------------------------------------------------------------
+>    10) Object privileges for USER2 - part (a), step 4
+SQL>    --------------------------------------------------------------------------- */
+SQL> -- SELECT on every project table; on Items WITH GRANT OPTION (demonstrated in script 04)
+SQL> GRANT SELECT ON items     TO user2 WITH GRANT OPTION;
+
+Grant succeeded.
+
+SQL> GRANT SELECT ON suppliers TO user2;
+
+Grant succeeded.
+
+SQL> GRANT SELECT ON shipments TO user2;
+
+Grant succeeded.
+
+SQL> 
+SQL> -- Data entry on the transaction table
+SQL> GRANT INSERT, UPDATE ON shipments TO user2;
+
+Grant succeeded.
+
+SQL> 
+SQL> -- ShipmentID's DEFAULT is SHIPMENTS_SEQ.NEXTVAL, and Oracle checks the
+SQL> -- sequence privilege of the user who inserts: without this grant USER2's
+SQL> -- INSERT fails with ORA-00942 on USER1.SHIPMENTS_SEQ.
+SQL> GRANT SELECT ON shipments_seq TO user2;
+
+Grant succeeded.
+
+SQL> 
+SQL> -- UPDATE on the reference table, needed for the deadlock demo (part j)
+SQL> GRANT UPDATE ON items TO user2;
+
+Grant succeeded.
+
+SQL> 
+SQL> -- Run the stored procedure
+SQL> GRANT EXECUTE ON register_shipment TO user2;
+
+Grant succeeded.
+
+SQL> 
+SQL> /* ---------------------------------------------------------------------------
+>    11) Verify in the data dictionary
+SQL>    --------------------------------------------------------------------------- */
+SQL> COLUMN object_name  FORMAT A26
+SQL> COLUMN object_type  FORMAT A12
+SQL> COLUMN status       FORMAT A8
+SQL> COLUMN username     FORMAT A10
+SQL> COLUMN privilege    FORMAT A20
+SQL> COLUMN admin_option FORMAT A12
+SQL> COLUMN grantee      FORMAT A10
+SQL> COLUMN table_name   FORMAT A20
+SQL> COLUMN grantor      FORMAT A10
+SQL> COLUMN grantable    FORMAT A9
+SQL> 
+SQL> PROMPT === Objects owned by USER1 (USER_OBJECTS) ===
+=== Objects owned by USER1 (USER_OBJECTS) ===
+SQL> SELECT object_name, object_type, status
+  2  FROM   user_objects
+  3  ORDER  BY object_type, object_name;
+
+OBJECT_NAME                OBJECT_TYPE  STATUS
+-------------------------- ------------ --------
+FN_AVG_COST_BY_CATEGORY    FUNCTION     VALID
+FN_MOST_SHIPPED_ITEM       FUNCTION     VALID
+FN_TOTAL_COST_BY_SUPPLIER  FUNCTION     VALID
+ITEMS_NAME_UK              INDEX        VALID
+ITEMS_PK                   INDEX        VALID
+SHIPMENTS_ITEM_IX          INDEX        VALID
+SHIPMENTS_LOG_PK           INDEX        VALID
+SHIPMENTS_PK               INDEX        VALID
+SHIPMENTS_SUPPLIER_IX      INDEX        VALID
+SUPPLIERS_PHONE_UK         INDEX        VALID
+SUPPLIERS_PK               INDEX        VALID
+REGISTER_SHIPMENT          PROCEDURE    VALID
+ITEMS_SEQ                  SEQUENCE     VALID
+SHIPMENTS_LOG_SEQ          SEQUENCE     VALID
+SHIPMENTS_SEQ              SEQUENCE     VALID
+SUPPLIERS_SEQ              SEQUENCE     VALID
+ITEMS                      TABLE        VALID
+SHIPMENTS                  TABLE        VALID
+SHIPMENTS_LOG              TABLE        VALID
+SUPPLIERS                  TABLE        VALID
+TRG_SHIPMENTS_LOG          TRIGGER      VALID
+V_SHIPMENTS_DETAILS        VIEW         VALID
+V_SHIPMENTS_SUMMARY        VIEW         VALID
+
+23 rows selected.
+
+SQL> 
+SQL> PROMPT === USER1 system privileges (USER_SYS_PRIVS) - note ADMIN_OPTION on CREATE SESSION ===
+=== USER1 system privileges (USER_SYS_PRIVS) - note ADMIN_OPTION on CREATE SESSION ===
+SQL> SELECT username, privilege, admin_option
+  2  FROM   user_sys_privs
+  3  ORDER  BY privilege;
+
+USERNAME   PRIVILEGE            ADMIN_OPTION
+---------- -------------------- ------------
+USER1      CREATE PROCEDURE     NO
+USER1      CREATE SEQUENCE      NO
+USER1      CREATE SESSION       YES
+USER1      CREATE TABLE         NO
+USER1      CREATE TRIGGER       NO
+USER1      CREATE VIEW          NO
+
+6 rows selected.
+
+SQL> 
+SQL> PROMPT === Object privileges USER1 granted (USER_TAB_PRIVS_MADE) ===
+=== Object privileges USER1 granted (USER_TAB_PRIVS_MADE) ===
+SQL> -- grantee <> 'PUBLIC' skips the automatic INHERIT PRIVILEGES row on USER1 itself.
+SQL> SELECT grantee, table_name, privilege, grantable
+  2  FROM   user_tab_privs_made
+  3  WHERE  grantee <> 'PUBLIC'
+  4  ORDER  BY table_name, privilege;
+
+GRANTEE    TABLE_NAME           PRIVILEGE            GRANTABLE
+---------- -------------------- -------------------- ---------
+USER2      ITEMS                SELECT               YES
+USER2      ITEMS                UPDATE               NO
+USER2      REGISTER_SHIPMENT    EXECUTE              NO
+USER2      SHIPMENTS            INSERT               NO
+USER2      SHIPMENTS            SELECT               NO
+USER2      SHIPMENTS            UPDATE               NO
+USER2      SHIPMENTS_SEQ        SELECT               NO
+USER2      SUPPLIERS            SELECT               NO
+
+8 rows selected.
+
+SQL> 
+SQL> -- Constraint types: P = primary key, R = foreign key, U = unique, C = check / NOT NULL
+SQL> COLUMN constraint_name FORMAT A26
+SQL> COLUMN constraint_type FORMAT A4 HEADING 'TYPE'
+SQL> COLUMN columns         FORMAT A22
+SQL> COLUMN rule            FORMAT A55
+SQL> PROMPT === Constraints on the project tables (USER_CONSTRAINTS, USER_CONS_COLUMNS) ===
+=== Constraints on the project tables (USER_CONSTRAINTS, USER_CONS_COLUMNS) ===
+SQL> SELECT c.table_name,
+  2         c.constraint_name,
+  3         c.constraint_type,
+  4         (SELECT LISTAGG(cc.column_name, ', ') WITHIN GROUP (ORDER BY cc.position)
+  5          FROM   user_cons_columns cc
+  6          WHERE  cc.constraint_name = c.constraint_name) AS columns,
+  7         CASE c.constraint_type
+  8             WHEN 'R' THEN 'references ' || (SELECT p.table_name FROM user_constraints p
+  9                                             WHERE p.constraint_name = c.r_constraint_name)
+ 10             WHEN 'C' THEN c.search_condition_vc
+ 11         END AS rule
+ 12  FROM   user_constraints c
+ 13  WHERE  c.table_name IN ('ITEMS', 'SUPPLIERS', 'SHIPMENTS', 'SHIPMENTS_LOG')
+ 14  ORDER  BY CASE c.table_name WHEN 'ITEMS' THEN 1 WHEN 'SUPPLIERS' THEN 2
+ 15                              WHEN 'SHIPMENTS' THEN 3 ELSE 4 END,
+ 16            DECODE(c.constraint_type, 'P', 1, 'R', 2, 'U', 3, 4),
+ 17            c.constraint_name;
+
+TABLE_NAME           CONSTRAINT_NAME            TYPE COLUMNS                RULE
+-------------------- -------------------------- ---- ---------------------- -------------------------------------------------------
+ITEMS                ITEMS_PK                   P    ITEMID
+ITEMS                ITEMS_NAME_UK              U    NAME
+ITEMS                ITEMS_CATEGORY_NN          C    CATEGORY               "CATEGORY" IS NOT NULL
+ITEMS                ITEMS_DISCONT_CK           C    ISDISCONTINUED         IsDiscontinued IN (0, 1)
+ITEMS                ITEMS_DISCONT_NN           C    ISDISCONTINUED         "ISDISCONTINUED" IS NOT NULL
+ITEMS                ITEMS_NAME_NN              C    NAME                   "NAME" IS NOT NULL
+ITEMS                ITEMS_STOCK_CK             C    STOCKQUANTITY          StockQuantity >= 0
+ITEMS                ITEMS_STOCK_NN             C    STOCKQUANTITY          "STOCKQUANTITY" IS NOT NULL
+ITEMS                ITEMS_UNITCOST_CK          C    UNITCOST               UnitCost > 0
+ITEMS                ITEMS_UNITCOST_NN          C    UNITCOST               "UNITCOST" IS NOT NULL
+SUPPLIERS            SUPPLIERS_PK               P    SUPPLIERID
+SUPPLIERS            SUPPLIERS_PHONE_UK         U    PHONE
+SUPPLIERS            SUPPLIERS_NAME_NN          C    NAME                   "NAME" IS NOT NULL
+SUPPLIERS            SUPPLIERS_PHONE_CK         C    PHONE                  REGEXP_LIKE(Phone, '^\+?[0-9 ]{7,20}$')
+SUPPLIERS            SUPPLIERS_PHONE_NN         C    PHONE                  "PHONE" IS NOT NULL
+SHIPMENTS            SHIPMENTS_PK               P    SHIPMENTID
+SHIPMENTS            SHIPMENTS_ITEM_FK          R    ITEMID                 references ITEMS
+SHIPMENTS            SHIPMENTS_SUPPLIER_FK      R    SUPPLIERID             references SUPPLIERS
+SHIPMENTS            SHIPMENTS_ITEM_NN          C    ITEMID                 "ITEMID" IS NOT NULL
+SHIPMENTS            SHIPMENTS_QTY_CK           C    QUANTITY               Quantity > 0
+SHIPMENTS            SHIPMENTS_QTY_NN           C    QUANTITY               "QUANTITY" IS NOT NULL
+SHIPMENTS            SHIPMENTS_SHIPDATE_CK      C    SHIPDATE               ShipDate >= DATE '2000-01-01'
+SHIPMENTS            SHIPMENTS_SHIPDATE_NN      C    SHIPDATE               "SHIPDATE" IS NOT NULL
+SHIPMENTS            SHIPMENTS_SUPPLIER_NN      C    SUPPLIERID             "SUPPLIERID" IS NOT NULL
+SHIPMENTS            SHIPMENTS_TOTALCOST_CK     C    TOTALCOST              TotalCost > 0
+SHIPMENTS            SHIPMENTS_TOTALCOST_NN     C    TOTALCOST              "TOTALCOST" IS NOT NULL
+SHIPMENTS_LOG        SHIPMENTS_LOG_PK           P    LOGID
+SHIPMENTS_LOG        SHIPMENTS_LOG_ACTION_CK    C    ACTIONTYPE             ActionType IN ('INSERT', 'UPDATE')
+SHIPMENTS_LOG        SHIPMENTS_LOG_ACTION_NN    C    ACTIONTYPE             "ACTIONTYPE" IS NOT NULL
+SHIPMENTS_LOG        SHIPMENTS_LOG_SHIPMENT_NN  C    SHIPMENTID             "SHIPMENTID" IS NOT NULL
+SHIPMENTS_LOG        SHIPMENTS_LOG_TIME_NN      C    ACTIONTIME             "ACTIONTIME" IS NOT NULL
+
+31 rows selected.
+
+SQL> 
+SQL> COLUMN sequence_name FORMAT A20
+SQL> PROMPT === Sequences (USER_SEQUENCES) ===
+=== Sequences (USER_SEQUENCES) ===
+SQL> SELECT sequence_name, min_value, increment_by, cache_size, last_number
+  2  FROM   user_sequences
+  3  ORDER  BY sequence_name;
+
+SEQUENCE_NAME         MIN_VALUE INCREMENT_BY CACHE_SIZE LAST_NUMBER
+-------------------- ---------- ------------ ---------- -----------
+ITEMS_SEQ                     1            1          0           9
+SHIPMENTS_LOG_SEQ             1            1          0           1
+SHIPMENTS_SEQ                 1            1          0           1
+SUPPLIERS_SEQ                 1            1          0           7
+
+4 rows selected.
+
+SQL> 
+SQL> COLUMN name     FORMAT A27
+SQL> COLUMN category FORMAT A12
+SQL> COLUMN phone    FORMAT A16
+SQL> PROMPT === Reference data ===
+=== Reference data ===
+SQL> SELECT * FROM items     ORDER BY ItemID;
+
+    ITEMID NAME                        CATEGORY       UNITCOST STOCKQUANTITY ISDISCONTINUED
+---------- --------------------------- ------------ ---------- ------------- --------------
+         1 Laptop Stand                Electronics          45           120              0
+         2 USB-C Cable 1m              Electronics         6.5            15              0
+         3 Office Chair                Furniture           180            35              0
+         4 Steel Shelf Unit            Furniture           220            12              0
+         5 Cardboard Box Large         Packaging           1.2           800              0
+         6 Bubble Wrap Roll            Packaging            14            60              0
+         7 Cordless Drill              Tools                95            25              0
+         8 Fax Machine                 Electronics         150             5              0
+
+8 rows selected.
+
+SQL> SELECT * FROM suppliers ORDER BY SupplierID;
+
+SUPPLIERID NAME                        PHONE
+---------- --------------------------- ----------------
+         1 Delta Electronics Supply    +20 2 2345 6701
+         2 Nile Office Furniture       +20 2 2345 6702
+         3 Cairo Packaging Co.         +20 3 4567 8803
+         4 Pyramid Tools Trading       +20 2 3456 7804
+         5 Alexandria General Imports  +20 3 5678 9905
+         6 Sinai Logistics             +20 69 360 1106
+
+6 rows selected.
+
+SQL> Disconnected from Oracle AI Database 26ai Free Release 23.26.4.0.0 - Develop, Learn, and Run for Free
+Version 23.26.4.0.0

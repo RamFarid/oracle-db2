@@ -1,0 +1,30 @@
+
+SQL*Plus: Release 23.26.4.0.0 - Production on Wed Dec 16 22:03:38 2026
+Version 23.26.4.0.0
+
+Copyright (c) 1982, 2026, Oracle.  All rights reserved.
+
+Last Successful login time: Wed Dec 16 2026 22:03:13 +02:00
+
+Connected to:
+Oracle AI Database 26ai Free Release 23.26.4.0.0 - Develop, Learn, and Run for Free
+Version 23.26.4.0.0
+
+SQL> SQL> SQL> SQL> SQL> SQL> STEP 1 (t=0s): lock row A = shipment 2
+SQL>   2    3    4  
+1 row updated.
+
+SQL> STEP 3 (t=6s): ask for row R = item 6 - waits
+SQL>   2    3  SET    StockQuantity = StockQuantity + 5
+                       *
+ERROR at line 2:
+ORA-00060: deadlock detected while waiting for resource
+Help: https://docs.oracle.com/error-help/db/ora-00060/
+
+
+SQL> STEP 5 (t=20s): rollback
+SQL> 
+Rollback complete.
+
+SQL> Disconnected from Oracle AI Database 26ai Free Release 23.26.4.0.0 - Develop, Learn, and Run for Free
+Version 23.26.4.0.0

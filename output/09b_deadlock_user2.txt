@@ -1,0 +1,26 @@
+
+SQL*Plus: Release 23.26.4.0.0 - Production on Wed Dec 16 22:03:41 2026
+Version 23.26.4.0.0
+
+Copyright (c) 1982, 2026, Oracle.  All rights reserved.
+
+Last Successful login time: Wed Dec 16 2026 22:03:17 +02:00
+
+Connected to:
+Oracle AI Database 26ai Free Release 23.26.4.0.0 - Develop, Learn, and Run for Free
+Version 23.26.4.0.0
+
+SQL> SQL> SQL> SQL> SQL> SQL> STEP 2 (t=3s): lock row R = item 6
+SQL>   2    3  
+1 row updated.
+
+SQL> STEP 4 (t=9s): ask for row A = shipment 2 - closes the circle
+SQL>   2    3    4  
+1 row updated.
+
+SQL> STEP 6: rollback
+SQL> 
+Rollback complete.
+
+SQL> Disconnected from Oracle AI Database 26ai Free Release 23.26.4.0.0 - Develop, Learn, and Run for Free
+Version 23.26.4.0.0

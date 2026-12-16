@@ -1,0 +1,25 @@
+
+SQL*Plus: Release 23.26.4.0.0 - Production on Wed Dec 16 22:03:25 2026
+Version 23.26.4.0.0
+
+Copyright (c) 1982, 2026, Oracle.  All rights reserved.
+
+Last Successful login time: Wed Dec 16 2026 22:03:03 +02:00
+
+Connected to:
+Oracle AI Database 26ai Free Release 23.26.4.0.0 - Develop, Learn, and Run for Free
+Version 23.26.4.0.0
+
+
+USERNAME          SID    SERIAL# EVENT                          BLOCKING_SESSION SECONDS_IN_WAIT SESSION_ROLE
+---------- ---------- ---------- ------------------------------ ---------------- --------------- ------------------------------
+USER1             210      22429 SQL*Net message from client                                  12 BLOCKER
+USER2              37      43446 enq: TX - row lock contention               210               8 WAITING (blocked by SID 210)
+
+
+WAITING_USER WAITING_SID WAITING_SERIAL EVENT                          BLOCKING_USER BLOCKING_SID BLOCKING_SERIAL
+------------ ----------- -------------- ------------------------------ ------------- ------------ ---------------
+USER2                 37          43446 enq: TX - row lock contention  USER1                  210           22429
+
+SQL> Disconnected from Oracle AI Database 26ai Free Release 23.26.4.0.0 - Develop, Learn, and Run for Free
+Version 23.26.4.0.0

@@ -1,0 +1,180 @@
+
+SQL*Plus: Release 23.26.4.0.0 - Production on Wed Dec 16 22:03:11 2026
+Version 23.26.4.0.0
+
+Copyright (c) 1982, 2026, Oracle.  All rights reserved.
+
+
+Connected to:
+Oracle AI Database 26ai Free Release 23.26.4.0.0 - Develop, Learn, and Run for Free
+Version 23.26.4.0.0
+
+SQL> SET FEEDBACK ON
+SQL> SET TAB OFF
+SQL> SET LINESIZE 200
+SQL> SET PAGESIZE 100
+SQL> SET SERVEROUTPUT ON
+SQL> 
+SQL> /* ---------------------------------------------------------------------------
+>    1) Five valid shipments (each points to an existing item and supplier)
+SQL>    --------------------------------------------------------------------------- */
+SQL> -- Laptop Stand from Delta Electronics Supply
+SQL> INSERT INTO user1.shipments (ItemID, SupplierID, ShipDate, Quantity, TotalCost)
+  2  SELECT ItemID, 1, TO_DATE('2026-11-02 09:30', 'YYYY-MM-DD HH24:MI'), 40, 40 * UnitCost
+  3  FROM   user1.items WHERE ItemID = 1;
+
+1 row created.
+
+SQL> 
+SQL> -- Office Chair from Nile Office Furniture
+SQL> INSERT INTO user1.shipments (ItemID, SupplierID, ShipDate, Quantity, TotalCost)
+  2  SELECT ItemID, 2, TO_DATE('2026-11-05 11:00', 'YYYY-MM-DD HH24:MI'), 10, 10 * UnitCost
+  3  FROM   user1.items WHERE ItemID = 3;
+
+1 row created.
+
+SQL> 
+SQL> -- Cardboard Box Large from Cairo Packaging Co.
+SQL> INSERT INTO user1.shipments (ItemID, SupplierID, ShipDate, Quantity, TotalCost)
+  2  SELECT ItemID, 3, TO_DATE('2026-11-09 14:15', 'YYYY-MM-DD HH24:MI'), 500, 500 * UnitCost
+  3  FROM   user1.items WHERE ItemID = 5;
+
+1 row created.
+
+SQL> 
+SQL> -- Cordless Drill from Pyramid Tools Trading
+SQL> INSERT INTO user1.shipments (ItemID, SupplierID, ShipDate, Quantity, TotalCost)
+  2  SELECT ItemID, 4, TO_DATE('2026-11-12 10:45', 'YYYY-MM-DD HH24:MI'), 15, 15 * UnitCost
+  3  FROM   user1.items WHERE ItemID = 7;
+
+1 row created.
+
+SQL> 
+SQL> -- USB-C Cable 1m from Delta Electronics Supply
+SQL> INSERT INTO user1.shipments (ItemID, SupplierID, ShipDate, Quantity, TotalCost)
+  2  SELECT ItemID, 1, TO_DATE('2026-11-16 16:20', 'YYYY-MM-DD HH24:MI'), 100, 100 * UnitCost
+  3  FROM   user1.items WHERE ItemID = 2;
+
+1 row created.
+
+SQL> 
+SQL> COMMIT;
+
+Commit complete.
+
+SQL> 
+SQL> COLUMN shipdate FORMAT A17
+SQL> ALTER SESSION SET NLS_DATE_FORMAT = 'YYYY-MM-DD HH24:MI';
+
+Session altered.
+
+SQL> PROMPT === Shipments inserted by USER2 ===
+=== Shipments inserted by USER2 ===
+SQL> SELECT * FROM user1.shipments ORDER BY ShipmentID;
+
+SHIPMENTID     ITEMID SUPPLIERID SHIPDATE            QUANTITY  TOTALCOST
+---------- ---------- ---------- ----------------- ---------- ----------
+         1          1          1 2026-11-02 09:30          40       1800
+         2          3          2 2026-11-05 11:00          10       1800
+         3          5          3 2026-11-09 14:15         500        600
+         4          7          4 2026-11-12 10:45          15       1425
+         5          2          1 2026-11-16 16:20         100        650
+
+5 rows selected.
+
+SQL> 
+SQL> /* ---------------------------------------------------------------------------
+>    2) EXECUTE privilege: USER2 registers a shipment through USER1's procedure.
+SQL>       The procedure runs with USER1's rights, so it also raises the stock.
+SQL>    --------------------------------------------------------------------------- */
+SQL> BEGIN
+  2      user1.register_shipment(p_item_id => 6, p_supplier_id => 3, p_quantity => 20);
+  3      COMMIT;
+  4  END;
+  5  /
+Shipment 6 registered: 20 x Bubble Wrap Roll = 280.00. Stock increased by 20.
+
+PL/SQL procedure successfully completed.
+
+SQL> 
+SQL> /* ---------------------------------------------------------------------------
+>    3) GRANT OPTION in action: USER1 granted SELECT on ITEMS to USER2
+SQL>       WITH GRANT OPTION, so USER2 can pass it on to MANAGER_USER ...
+SQL>    --------------------------------------------------------------------------- */
+SQL> GRANT SELECT ON user1.items TO manager_user;
+
+Grant succeeded.
+
+SQL> 
+SQL> -- ... but SELECT on SUPPLIERS was granted without it, so this fails
+SQL> -- with ORA-01031: insufficient privileges.
+SQL> GRANT SELECT ON user1.suppliers TO manager_user;
+GRANT SELECT ON user1.suppliers TO manager_user
+                      *
+ERROR at line 1:
+ORA-01031: insufficient privileges
+Help: https://docs.oracle.com/error-help/db/ora-01031/
+
+
+SQL> 
+SQL> /* ---------------------------------------------------------------------------
+>    4) Verify in the data dictionary
+SQL>    --------------------------------------------------------------------------- */
+SQL> COLUMN username     FORMAT A10
+SQL> COLUMN privilege    FORMAT A20
+SQL> COLUMN admin_option FORMAT A12
+SQL> COLUMN owner        FORMAT A8
+SQL> COLUMN table_name   FORMAT A20
+SQL> COLUMN grantor      FORMAT A10
+SQL> COLUMN grantee      FORMAT A14
+SQL> COLUMN grantable    FORMAT A9
+SQL> 
+SQL> PROMPT === USER2 system privileges (USER_SYS_PRIVS) - CREATE SESSION came from USER1 ===
+=== USER2 system privileges (USER_SYS_PRIVS) - CREATE SESSION came from USER1 ===
+SQL> SELECT username, privilege, admin_option
+  2  FROM   user_sys_privs;
+
+USERNAME   PRIVILEGE            ADMIN_OPTION
+---------- -------------------- ------------
+USER2      CREATE SESSION       NO
+
+1 row selected.
+
+SQL> 
+SQL> PROMPT === Object privileges USER2 received (USER_TAB_PRIVS_RECD) ===
+=== Object privileges USER2 received (USER_TAB_PRIVS_RECD) ===
+SQL> SELECT owner, table_name, grantor, privilege, grantable
+  2  FROM   user_tab_privs_recd
+  3  ORDER  BY table_name, privilege;
+
+OWNER    TABLE_NAME           GRANTOR    PRIVILEGE            GRANTABLE
+-------- -------------------- ---------- -------------------- ---------
+USER1    ITEMS                USER1      SELECT               YES
+USER1    ITEMS                USER1      UPDATE               NO
+USER1    REGISTER_SHIPMENT    USER1      EXECUTE              NO
+USER1    SHIPMENTS            USER1      INSERT               NO
+USER1    SHIPMENTS            USER1      SELECT               NO
+USER1    SHIPMENTS            USER1      UPDATE               NO
+USER1    SHIPMENTS_SEQ        USER1      SELECT               NO
+USER1    SUPPLIERS            USER1      SELECT               NO
+
+8 rows selected.
+
+SQL> 
+SQL> PROMPT === Object privileges USER2 passed on as grantor (ALL_TAB_PRIVS_MADE) ===
+=== Object privileges USER2 passed on as grantor (ALL_TAB_PRIVS_MADE) ===
+SQL> -- owner <> USER skips the automatic INHERIT PRIVILEGES row on USER2 itself.
+SQL> SELECT grantee, owner, table_name, grantor, privilege
+  2  FROM   all_tab_privs_made
+  3  WHERE  grantor = USER
+  4  AND    owner  <> USER;
+
+GRANTEE        OWNER    TABLE_NAME           GRANTOR    PRIVILEGE
+-------------- -------- -------------------- ---------- --------------------
+MANAGER_USER   USER1    ITEMS                USER2      SELECT
+PUBLIC         SYS      USER2                USER2      INHERIT PRIVILEGES
+
+2 rows selected.
+
+SQL> Disconnected from Oracle AI Database 26ai Free Release 23.26.4.0.0 - Develop, Learn, and Run for Free
+Version 23.26.4.0.0

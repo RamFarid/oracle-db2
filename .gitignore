@@ -1,0 +1,8 @@
+# Oracle installer (2.7 GB), its unpacked copy, the silent-install file and the
+# local SYS password: machine-specific and secret, never part of the project.
+_installer/
+
+# Editor / OS noise
+.vscode/
+Thumbs.db
+desktop.ini

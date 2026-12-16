@@ -1,0 +1,465 @@
+
+SQL*Plus: Release 23.26.4.0.0 - Production on Wed Dec 16 22:03:12 2026
+Version 23.26.4.0.0
+
+Copyright (c) 1982, 2026, Oracle.  All rights reserved.
+
+Last Successful login time: Wed Dec 16 2026 22:03:03 +02:00
+
+Connected to:
+Oracle AI Database 26ai Free Release 23.26.4.0.0 - Develop, Learn, and Run for Free
+Version 23.26.4.0.0
+
+SQL> SET FEEDBACK ON
+SQL> SET TAB OFF
+SQL> SET LINESIZE 200
+SQL> SET PAGESIZE 100
+SQL> SET SERVEROUTPUT ON SIZE UNLIMITED
+SQL> ALTER SESSION SET NLS_DATE_FORMAT = 'YYYY-MM-DD HH24:MI';
+
+Session altered.
+
+SQL> 
+SQL> /* ---------------------------------------------------------------------------
+>    1) Historical shipments (September - October 2026), loaded by USER1 so the
+SQL>       functions, views and report have enough data. Two of them are for the
+SQL>       Fax Machine, which is discontinued right after (Design notes).
+SQL>    --------------------------------------------------------------------------- */
+SQL> INSERT INTO shipments (ItemID, SupplierID, ShipDate, Quantity, TotalCost)
+  2  SELECT ItemID, 5, TO_DATE('2026-09-03 10:00', 'YYYY-MM-DD HH24:MI'),    4,    4 * UnitCost FROM items WHERE ItemID = 8;
+
+1 row created.
+
+SQL> INSERT INTO shipments (ItemID, SupplierID, ShipDate, Quantity, TotalCost)
+  2  SELECT ItemID, 2, TO_DATE('2026-09-10 12:30', 'YYYY-MM-DD HH24:MI'),    6,    6 * UnitCost FROM items WHERE ItemID = 4;
+
+1 row created.
+
+SQL> INSERT INTO shipments (ItemID, SupplierID, ShipDate, Quantity, TotalCost)
+  2  SELECT ItemID, 3, TO_DATE('2026-09-18 09:15', 'YYYY-MM-DD HH24:MI'), 1000, 1000 * UnitCost FROM items WHERE ItemID = 5;
+
+1 row created.
+
+SQL> INSERT INTO shipments (ItemID, SupplierID, ShipDate, Quantity, TotalCost)
+  2  SELECT ItemID, 3, TO_DATE('2026-09-25 15:40', 'YYYY-MM-DD HH24:MI'),   30,   30 * UnitCost FROM items WHERE ItemID = 6;
+
+1 row created.
+
+SQL> INSERT INTO shipments (ItemID, SupplierID, ShipDate, Quantity, TotalCost)
+  2  SELECT ItemID, 1, TO_DATE('2026-10-02 11:20', 'YYYY-MM-DD HH24:MI'),    3,    3 * UnitCost FROM items WHERE ItemID = 8;
+
+1 row created.
+
+SQL> INSERT INTO shipments (ItemID, SupplierID, ShipDate, Quantity, TotalCost)
+  2  SELECT ItemID, 2, TO_DATE('2026-10-09 13:05', 'YYYY-MM-DD HH24:MI'),    8,    8 * UnitCost FROM items WHERE ItemID = 3;
+
+1 row created.
+
+SQL> INSERT INTO shipments (ItemID, SupplierID, ShipDate, Quantity, TotalCost)
+  2  SELECT ItemID, 5, TO_DATE('2026-10-20 08:50', 'YYYY-MM-DD HH24:MI'),   25,   25 * UnitCost FROM items WHERE ItemID = 1;
+
+1 row created.
+
+SQL> INSERT INTO shipments (ItemID, SupplierID, ShipDate, Quantity, TotalCost)
+  2  SELECT ItemID, 4, TO_DATE('2026-10-28 16:10', 'YYYY-MM-DD HH24:MI'),   12,   12 * UnitCost FROM items WHERE ItemID = 7;
+
+1 row created.
+
+SQL> 
+SQL> -- The Fax Machine can no longer be ordered: marked AFTER its history is loaded.
+SQL> UPDATE items SET IsDiscontinued = 1 WHERE ItemID = 8;
+
+1 row updated.
+
+SQL> 
+SQL> COMMIT;
+
+Commit complete.
+
+SQL> 
+SQL> COLUMN name         FORMAT A20
+SQL> COLUMN category     FORMAT A12
+SQL> COLUMN itemname     FORMAT A20
+SQL> COLUMN suppliername FORMAT A27
+SQL> PROMPT === Items after the history load ===
+=== Items after the history load ===
+SQL> SELECT * FROM items ORDER BY ItemID;
+
+    ITEMID NAME                 CATEGORY       UNITCOST STOCKQUANTITY ISDISCONTINUED
+---------- -------------------- ------------ ---------- ------------- --------------
+         1 Laptop Stand         Electronics          45           120              0
+         2 USB-C Cable 1m       Electronics         6.5            15              0
+         3 Office Chair         Furniture           180            35              0
+         4 Steel Shelf Unit     Furniture           220            12              0
+         5 Cardboard Box Large  Packaging           1.2           800              0
+         6 Bubble Wrap Roll     Packaging            14            80              0
+         7 Cordless Drill       Tools                95            25              0
+         8 Fax Machine          Electronics         150             5              1
+
+8 rows selected.
+
+SQL> 
+SQL> /* ---------------------------------------------------------------------------
+>    2) Part (d) - functions, each tested with SELECT ... FROM dual
+SQL>    --------------------------------------------------------------------------- */
+SQL> PROMPT === d1) Average shipment TotalCost per category ===
+=== d1) Average shipment TotalCost per category ===
+SQL> SELECT fn_avg_cost_by_category('Electronics') AS avg_electronics,
+  2         fn_avg_cost_by_category('Furniture')   AS avg_furniture,
+  3         fn_avg_cost_by_category('Packaging')   AS avg_packaging,
+  4         fn_avg_cost_by_category('Tools')       AS avg_tools
+  5  FROM   dual;
+
+AVG_ELECTRONICS AVG_FURNITURE AVG_PACKAGING  AVG_TOOLS
+--------------- ------------- ------------- ----------
+            925          1520           625     1282.5
+
+1 row selected.
+
+SQL> 
+SQL> -- A category with no shipments returns 0
+SQL> SELECT fn_avg_cost_by_category('Toys') AS avg_toys FROM dual;
+
+  AVG_TOYS
+----------
+         0
+
+1 row selected.
+
+SQL> 
+SQL> PROMPT === d2) Total cost of shipments per supplier ===
+=== d2) Total cost of shipments per supplier ===
+SQL> SELECT fn_total_cost_by_supplier(1) AS supplier_1_delta,
+  2         fn_total_cost_by_supplier(3) AS supplier_3_cairo,
+  3         fn_total_cost_by_supplier(5) AS supplier_5_alex
+  4  FROM   dual;
+
+SUPPLIER_1_DELTA SUPPLIER_3_CAIRO SUPPLIER_5_ALEX
+---------------- ---------------- ---------------
+            2900             2500            1725
+
+1 row selected.
+
+SQL> 
+SQL> -- Supplier 6 (Sinai Logistics) has no shipments: returns 0
+SQL> SELECT fn_total_cost_by_supplier(6) AS supplier_6_sinai FROM dual;
+
+SUPPLIER_6_SINAI
+----------------
+               0
+
+1 row selected.
+
+SQL> 
+SQL> PROMPT === d3) Most shipped item by total quantity ===
+=== d3) Most shipped item by total quantity ===
+SQL> COLUMN most_shipped_item FORMAT A25
+SQL> SELECT fn_most_shipped_item AS most_shipped_item FROM dual;
+
+MOST_SHIPPED_ITEM
+-------------------------
+Cardboard Box Large
+
+1 row selected.
+
+SQL> 
+SQL> -- Cross-check d3: total quantity per item
+SQL> SELECT i.ItemID, i.Name, SUM(s.Quantity) AS total_quantity
+  2  FROM   shipments s JOIN items i ON i.ItemID = s.ItemID
+  3  GROUP  BY i.ItemID, i.Name
+  4  ORDER  BY total_quantity DESC, i.ItemID;
+
+    ITEMID NAME                 TOTAL_QUANTITY
+---------- -------------------- --------------
+         5 Cardboard Box Large            1500
+         2 USB-C Cable 1m                  100
+         1 Laptop Stand                     65
+         6 Bubble Wrap Roll                 50
+         7 Cordless Drill                   27
+         3 Office Chair                     18
+         8 Fax Machine                       7
+         4 Steel Shelf Unit                  6
+
+8 rows selected.
+
+SQL> 
+SQL> /* ---------------------------------------------------------------------------
+>    3) Part (e) - REGISTER_SHIPMENT: one successful call, then one failing
+SQL>       call per rule. Each block COMMITs on success (the procedure itself
+SQL>       never commits) and prints the error on failure.
+SQL>    --------------------------------------------------------------------------- */
+SQL> PROMPT === e) Before: Cordless Drill (ItemID 7) ===
+=== e) Before: Cordless Drill (ItemID 7) ===
+SQL> SELECT ItemID, Name, UnitCost, StockQuantity, IsDiscontinued FROM items WHERE ItemID = 7;
+
+    ITEMID NAME                   UNITCOST STOCKQUANTITY ISDISCONTINUED
+---------- -------------------- ---------- ------------- --------------
+         7 Cordless Drill               95            25              0
+
+1 row selected.
+
+SQL> 
+SQL> PROMPT === e) SUCCESS: 30 Cordless Drills from Pyramid Tools Trading ===
+=== e) SUCCESS: 30 Cordless Drills from Pyramid Tools Trading ===
+SQL> BEGIN
+  2      register_shipment(p_item_id => 7, p_supplier_id => 4, p_quantity => 30);
+  3      COMMIT;
+  4  END;
+  5  /
+Shipment 15 registered: 30 x Cordless Drill = 2,850.00. Stock increased by 30.
+
+PL/SQL procedure successfully completed.
+
+SQL> 
+SQL> PROMPT === e) After: stock went from 25 to 55, new shipment with TotalCost = 30 x 95 ===
+=== e) After: stock went from 25 to 55, new shipment with TotalCost = 30 x 95 ===
+SQL> SELECT ItemID, Name, UnitCost, StockQuantity, IsDiscontinued FROM items WHERE ItemID = 7;
+
+    ITEMID NAME                   UNITCOST STOCKQUANTITY ISDISCONTINUED
+---------- -------------------- ---------- ------------- --------------
+         7 Cordless Drill               95            55              0
+
+1 row selected.
+
+SQL> SELECT * FROM shipments WHERE ShipmentID = (SELECT MAX(ShipmentID) FROM shipments);
+
+SHIPMENTID     ITEMID SUPPLIERID SHIPDATE           QUANTITY  TOTALCOST
+---------- ---------- ---------- ---------------- ---------- ----------
+        15          7          4 2026-12-16 22:03         30       2850
+
+1 row selected.
+
+SQL> 
+SQL> PROMPT === e) FAIL -20001: Fax Machine (ItemID 8) is discontinued ===
+=== e) FAIL -20001: Fax Machine (ItemID 8) is discontinued ===
+SQL> BEGIN
+  2      register_shipment(p_item_id => 8, p_supplier_id => 1, p_quantity => 5);
+  3      COMMIT;
+  4  EXCEPTION
+  5      WHEN OTHERS THEN
+  6          ROLLBACK;
+  7          DBMS_OUTPUT.PUT_LINE('Call failed -> ' || SQLERRM);
+  8  END;
+  9  /
+Call failed -> ORA-20001: Item 8 (Fax Machine) is discontinued and can no longer be ordered.
+
+PL/SQL procedure successfully completed.
+
+SQL> 
+SQL> PROMPT === e) FAIL -20002: item 99 does not exist ===
+=== e) FAIL -20002: item 99 does not exist ===
+SQL> BEGIN
+  2      register_shipment(p_item_id => 99, p_supplier_id => 1, p_quantity => 5);
+  3      COMMIT;
+  4  EXCEPTION
+  5      WHEN OTHERS THEN
+  6          ROLLBACK;
+  7          DBMS_OUTPUT.PUT_LINE('Call failed -> ' || SQLERRM);
+  8  END;
+  9  /
+Call failed -> ORA-20002: Item 99 does not exist.
+
+PL/SQL procedure successfully completed.
+
+SQL> 
+SQL> PROMPT === e) FAIL -20003: supplier 99 does not exist ===
+=== e) FAIL -20003: supplier 99 does not exist ===
+SQL> BEGIN
+  2      register_shipment(p_item_id => 1, p_supplier_id => 99, p_quantity => 5);
+  3      COMMIT;
+  4  EXCEPTION
+  5      WHEN OTHERS THEN
+  6          ROLLBACK;
+  7          DBMS_OUTPUT.PUT_LINE('Call failed -> ' || SQLERRM);
+  8  END;
+  9  /
+Call failed -> ORA-20003: Supplier 99 does not exist.
+
+PL/SQL procedure successfully completed.
+
+SQL> 
+SQL> PROMPT === e) FAIL -20004: quantity 0 is not allowed ===
+=== e) FAIL -20004: quantity 0 is not allowed ===
+SQL> BEGIN
+  2      register_shipment(p_item_id => 1, p_supplier_id => 1, p_quantity => 0);
+  3      COMMIT;
+  4  EXCEPTION
+  5      WHEN OTHERS THEN
+  6          ROLLBACK;
+  7          DBMS_OUTPUT.PUT_LINE('Call failed -> ' || SQLERRM);
+  8  END;
+  9  /
+Call failed -> ORA-20004: Invalid quantity (0): it must be a whole number greater than 0.
+
+PL/SQL procedure successfully completed.
+
+SQL> 
+SQL> -- The same error raised without a handler, exactly as SQL*Plus shows it
+SQL> EXEC register_shipment(8, 1, 5)
+BEGIN register_shipment(8, 1, 5); END;
+
+*
+ERROR at line 1:
+ORA-20001: Item 8 (Fax Machine) is discontinued and can no longer be ordered.
+ORA-06512: at "USER1.REGISTER_SHIPMENT", line 37
+ORA-06512: at line 1
+
+
+SQL> 
+SQL> PROMPT === e) Nothing changed for the failed calls: Fax Machine stock is still 5 ===
+=== e) Nothing changed for the failed calls: Fax Machine stock is still 5 ===
+SQL> SELECT ItemID, Name, StockQuantity, IsDiscontinued FROM items WHERE ItemID IN (1, 8) ORDER BY ItemID;
+
+    ITEMID NAME                 STOCKQUANTITY ISDISCONTINUED
+---------- -------------------- ------------- --------------
+         1 Laptop Stand                   120              0
+         8 Fax Machine                      5              1
+
+2 rows selected.
+
+SQL> 
+SQL> /* ---------------------------------------------------------------------------
+>    4) Part (f) - report block: Cursor FOR LOOP over one joined query,
+SQL>       IF / ELSIF / ELSE on the item's state.
+SQL>    --------------------------------------------------------------------------- */
+SQL> PROMPT === f) Shipments report ===
+=== f) Shipments report ===
+SQL> DECLARE
+  2      v_label VARCHAR2(20);
+  3  BEGIN
+  4      DBMS_OUTPUT.PUT_LINE(
+  5          RPAD('ID', 4)  || RPAD('Item Name', 21)   || RPAD('Category', 13) ||
+  6          RPAD('Supplier Name', 28) || RPAD('Ship Date', 12) ||
+  7          LPAD('Qty', 6) || LPAD('Total Cost', 12)  || '  Item Status');
+  8      DBMS_OUTPUT.PUT_LINE(RPAD('-', 111, '-'));
+  9  
+ 10      FOR r IN (
+ 11          SELECT s.ShipmentID,
+ 12                 i.Name        AS item_name,
+ 13                 i.Category,
+ 14                 sp.Name       AS supplier_name,
+ 15                 s.ShipDate,
+ 16                 s.Quantity,
+ 17                 s.TotalCost,
+ 18                 i.StockQuantity,
+ 19                 i.IsDiscontinued
+ 20          FROM   shipments s
+ 21          JOIN   items     i  ON i.ItemID      = s.ItemID
+ 22          JOIN   suppliers sp ON sp.SupplierID = s.SupplierID
+ 23          ORDER  BY s.ShipmentID
+ 24      ) LOOP
+ 25          IF r.IsDiscontinued = 1 THEN
+ 26              v_label := 'DISCONTINUED ITEM';
+ 27          ELSIF r.StockQuantity < 20 THEN
+ 28              v_label := 'LOW STOCK';
+ 29          ELSE
+ 30              v_label := 'IN STOCK';
+ 31          END IF;
+ 32  
+ 33          DBMS_OUTPUT.PUT_LINE(
+ 34              RPAD(r.ShipmentID, 4) ||
+ 35              RPAD(r.item_name, 21) ||
+ 36              RPAD(r.Category, 13) ||
+ 37              RPAD(r.supplier_name, 28) ||
+ 38              RPAD(TO_CHAR(r.ShipDate, 'YYYY-MM-DD'), 12) ||
+ 39              LPAD(r.Quantity, 6) ||
+ 40              LPAD(TO_CHAR(r.TotalCost, 'FM999,990.00'), 12) ||
+ 41              '  ' || v_label);
+ 42      END LOOP;
+ 43  END;
+ 44  /
+ID  Item Name            Category     Supplier Name               Ship Date      Qty  Total Cost  Item Status
+---------------------------------------------------------------------------------------------------------------
+1   Laptop Stand         Electronics  Delta Electronics Supply    2026-11-02      40    1,800.00  IN STOCK
+2   Office Chair         Furniture    Nile Office Furniture       2026-11-05      10    1,800.00  IN STOCK
+3   Cardboard Box Large  Packaging    Cairo Packaging Co.         2026-11-09     500      600.00  IN STOCK
+4   Cordless Drill       Tools        Pyramid Tools Trading       2026-11-12      15    1,425.00  IN STOCK
+5   USB-C Cable 1m       Electronics  Delta Electronics Supply    2026-11-16     100      650.00  LOW STOCK
+6   Bubble Wrap Roll     Packaging    Cairo Packaging Co.         2026-12-16      20      280.00  IN STOCK
+7   Fax Machine          Electronics  Alexandria General Imports  2026-09-03       4      600.00  DISCONTINUED ITEM
+8   Steel Shelf Unit     Furniture    Nile Office Furniture       2026-09-10       6    1,320.00  LOW STOCK
+9   Cardboard Box Large  Packaging    Cairo Packaging Co.         2026-09-18    1000    1,200.00  IN STOCK
+10  Bubble Wrap Roll     Packaging    Cairo Packaging Co.         2026-09-25      30      420.00  IN STOCK
+11  Fax Machine          Electronics  Delta Electronics Supply    2026-10-02       3      450.00  DISCONTINUED ITEM
+12  Office Chair         Furniture    Nile Office Furniture       2026-10-09       8    1,440.00  IN STOCK
+13  Laptop Stand         Electronics  Alexandria General Imports  2026-10-20      25    1,125.00  IN STOCK
+14  Cordless Drill       Tools        Pyramid Tools Trading       2026-10-28      12    1,140.00  IN STOCK
+15  Cordless Drill       Tools        Pyramid Tools Trading       2026-12-16      30    2,850.00  IN STOCK
+
+PL/SQL procedure successfully completed.
+
+SQL> 
+SQL> /* ---------------------------------------------------------------------------
+>    5) Part (g) - extra query: every supplier with its number of shipments,
+SQL>       total quantity, total cost and last delivery. LEFT JOIN keeps a
+SQL>       supplier that has not delivered yet (Sinai Logistics).
+SQL>    --------------------------------------------------------------------------- */
+SQL> PROMPT === g) Supplier activity ===
+=== g) Supplier activity ===
+SQL> COLUMN supplier_name FORMAT A27
+SQL> SELECT sp.SupplierID,
+  2         sp.Name                     AS supplier_name,
+  3         COUNT(s.ShipmentID)         AS num_shipments,
+  4         NVL(SUM(s.Quantity), 0)     AS total_quantity,
+  5         NVL(SUM(s.TotalCost), 0)    AS total_cost,
+  6         MAX(s.ShipDate)             AS last_shipment
+  7  FROM   suppliers sp
+  8  LEFT   JOIN shipments s ON s.SupplierID = sp.SupplierID
+  9  GROUP  BY sp.SupplierID, sp.Name
+ 10  ORDER  BY total_cost DESC, sp.SupplierID;
+
+SUPPLIERID SUPPLIER_NAME               NUM_SHIPMENTS TOTAL_QUANTITY TOTAL_COST LAST_SHIPMENT
+---------- --------------------------- ------------- -------------- ---------- ----------------
+         4 Pyramid Tools Trading                   3             57       5415 2026-12-16 22:03
+         2 Nile Office Furniture                   3             24       4560 2026-11-05 11:00
+         1 Delta Electronics Supply                3            143       2900 2026-11-16 16:20
+         3 Cairo Packaging Co.                     4           1550       2500 2026-12-16 22:03
+         5 Alexandria General Imports              2             29       1725 2026-10-20 08:50
+         6 Sinai Logistics                         0              0          0
+
+6 rows selected.
+
+SQL> 
+SQL> /* ---------------------------------------------------------------------------
+>    6) Part (h) - the two views
+SQL>    --------------------------------------------------------------------------- */
+SQL> PROMPT === h1) V_SHIPMENTS_DETAILS ===
+=== h1) V_SHIPMENTS_DETAILS ===
+SQL> SELECT * FROM v_shipments_details ORDER BY ShipmentID;
+
+SHIPMENTID SHIPDATE             ITEMID ITEMNAME             CATEGORY     SUPPLIERID SUPPLIERNAME                  QUANTITY  TOTALCOST
+---------- ---------------- ---------- -------------------- ------------ ---------- --------------------------- ---------- ----------
+         1 2026-11-02 09:30          1 Laptop Stand         Electronics           1 Delta Electronics Supply            40       1800
+         2 2026-11-05 11:00          3 Office Chair         Furniture             2 Nile Office Furniture               10       1800
+         3 2026-11-09 14:15          5 Cardboard Box Large  Packaging             3 Cairo Packaging Co.                500        600
+         4 2026-11-12 10:45          7 Cordless Drill       Tools                 4 Pyramid Tools Trading               15       1425
+         5 2026-11-16 16:20          2 USB-C Cable 1m       Electronics           1 Delta Electronics Supply           100        650
+         6 2026-12-16 22:03          6 Bubble Wrap Roll     Packaging             3 Cairo Packaging Co.                 20        280
+         7 2026-09-03 10:00          8 Fax Machine          Electronics           5 Alexandria General Imports           4        600
+         8 2026-09-10 12:30          4 Steel Shelf Unit     Furniture             2 Nile Office Furniture                6       1320
+         9 2026-09-18 09:15          5 Cardboard Box Large  Packaging             3 Cairo Packaging Co.               1000       1200
+        10 2026-09-25 15:40          6 Bubble Wrap Roll     Packaging             3 Cairo Packaging Co.                 30        420
+        11 2026-10-02 11:20          8 Fax Machine          Electronics           1 Delta Electronics Supply             3        450
+        12 2026-10-09 13:05          3 Office Chair         Furniture             2 Nile Office Furniture                8       1440
+        13 2026-10-20 08:50          1 Laptop Stand         Electronics           5 Alexandria General Imports          25       1125
+        14 2026-10-28 16:10          7 Cordless Drill       Tools                 4 Pyramid Tools Trading               12       1140
+        15 2026-12-16 22:03          7 Cordless Drill       Tools                 4 Pyramid Tools Trading               30       2850
+
+15 rows selected.
+
+SQL> 
+SQL> PROMPT === h2) V_SHIPMENTS_SUMMARY ===
+=== h2) V_SHIPMENTS_SUMMARY ===
+SQL> SELECT * FROM v_shipments_summary ORDER BY Category;
+
+CATEGORY     NUMSHIPMENTS TOTALQUANTITY  TOTALCOST
+------------ ------------ ------------- ----------
+Electronics             5           172       4625
+Furniture               3            24       4560
+Packaging               4          1550       2500
+Tools                   3            57       5415
+
+4 rows selected.
+
+SQL> Disconnected from Oracle AI Database 26ai Free Release 23.26.4.0.0 - Develop, Learn, and Run for Free
+Version 23.26.4.0.0

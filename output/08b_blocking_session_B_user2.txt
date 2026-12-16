@@ -1,0 +1,40 @@
+
+SQL*Plus: Release 23.26.4.0.0 - Production on Wed Dec 16 22:03:17 2026
+Version 23.26.4.0.0
+
+Copyright (c) 1982, 2026, Oracle.  All rights reserved.
+
+Last Successful login time: Wed Dec 16 2026 22:03:11 +02:00
+
+Connected to:
+Oracle AI Database 26ai Free Release 23.26.4.0.0 - Develop, Learn, and Run for Free
+Version 23.26.4.0.0
+
+SQL> SQL> SQL> SQL> SQL> SQL> 
+MY_SID
+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+MY_USER
+--------------------------------------------------------------------------------------------------------------------------------
+37
+USER2
+
+
+1 row selected.
+
+SQL> STEP 2 (t=4s): update the same row - waits
+SQL>   2    3    4  
+1 row updated.
+
+SQL> STEP 5: the UPDATE above finished after Session A committed
+SQL> 
+Commit complete.
+
+SQL> 
+SHIPMENTID     ITEMID   QUANTITY  TOTALCOST
+---------- ---------- ---------- ----------
+         1          1         50       2250
+
+1 row selected.
+
+SQL> Disconnected from Oracle AI Database 26ai Free Release 23.26.4.0.0 - Develop, Learn, and Run for Free
+Version 23.26.4.0.0

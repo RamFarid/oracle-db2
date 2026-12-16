@@ -1,0 +1,115 @@
+
+SQL*Plus: Release 23.26.4.0.0 - Production on Wed Dec 16 22:03:13 2026
+Version 23.26.4.0.0
+
+Copyright (c) 1982, 2026, Oracle.  All rights reserved.
+
+Last Successful login time: Wed Dec 16 2026 22:03:12 +02:00
+
+Connected to:
+Oracle AI Database 26ai Free Release 23.26.4.0.0 - Develop, Learn, and Run for Free
+Version 23.26.4.0.0
+
+SQL> SET FEEDBACK ON
+SQL> SET TAB OFF
+SQL> SET LINESIZE 200
+SQL> SET PAGESIZE 100
+SQL> ALTER SESSION SET NLS_DATE_FORMAT = 'YYYY-MM-DD HH24:MI';
+
+Session altered.
+
+SQL> ALTER SESSION SET NLS_TIMESTAMP_FORMAT = 'YYYY-MM-DD HH24:MI:SS.FF3';
+
+Session altered.
+
+SQL> 
+SQL> COLUMN actiontime FORMAT A23
+SQL> 
+SQL> PROMPT === Log before the demo ===
+=== Log before the demo ===
+SQL> SELECT COUNT(*) AS log_rows_before FROM shipments_log;
+
+LOG_ROWS_BEFORE
+---------------
+             15
+
+1 row selected.
+
+SQL> 
+SQL> -- 1) New INSERT: 25 Bubble Wrap Rolls from Cairo Packaging Co.
+SQL> INSERT INTO shipments (ItemID, SupplierID, ShipDate, Quantity, TotalCost)
+  2  SELECT ItemID, 3, SYSDATE, 25, 25 * UnitCost FROM items WHERE ItemID = 6;
+
+1 row created.
+
+SQL> 
+SQL> -- 2) UPDATE the same shipment: the quantity becomes 30 (TotalCost follows)
+SQL> UPDATE shipments
+  2  SET    Quantity  = 30,
+  3         TotalCost = 30 * (SELECT UnitCost FROM items WHERE ItemID = 6)
+  4  WHERE  ShipmentID = (SELECT MAX(ShipmentID) FROM shipments);
+
+1 row updated.
+
+SQL> 
+SQL> COMMIT;
+
+Commit complete.
+
+SQL> 
+SQL> PROMPT === The new shipment ===
+=== The new shipment ===
+SQL> SELECT * FROM shipments WHERE ShipmentID = (SELECT MAX(ShipmentID) FROM shipments);
+
+SHIPMENTID     ITEMID SUPPLIERID SHIPDATE           QUANTITY  TOTALCOST
+---------- ---------- ---------- ---------------- ---------- ----------
+        16          6          3 2026-12-16 22:03         30        420
+
+1 row selected.
+
+SQL> 
+SQL> PROMPT === Its log rows: one INSERT and one UPDATE ===
+=== Its log rows: one INSERT and one UPDATE ===
+SQL> SELECT LogID, ShipmentID, ActionType, ActionTime
+  2  FROM   shipments_log
+  3  WHERE  ShipmentID = (SELECT MAX(ShipmentID) FROM shipments)
+  4  ORDER  BY LogID;
+
+     LOGID SHIPMENTID ACTION ACTIONTIME
+---------- ---------- ------ -----------------------
+        16         16 INSERT 2026-12-16 22:03:13.397
+        17         16 UPDATE 2026-12-16 22:03:13.404
+
+2 rows selected.
+
+SQL> 
+SQL> PROMPT === Full log (rows 1-6 were written by USER2's session, through the trigger) ===
+=== Full log (rows 1-6 were written by USER2's session, through the trigger) ===
+SQL> SELECT LogID, ShipmentID, ActionType, ActionTime
+  2  FROM   shipments_log
+  3  ORDER  BY LogID;
+
+     LOGID SHIPMENTID ACTION ACTIONTIME
+---------- ---------- ------ -----------------------
+         1          1 INSERT 2026-12-16 22:03:11.129
+         2          2 INSERT 2026-12-16 22:03:11.134
+         3          3 INSERT 2026-12-16 22:03:11.138
+         4          4 INSERT 2026-12-16 22:03:11.142
+         5          5 INSERT 2026-12-16 22:03:11.145
+         6          6 INSERT 2026-12-16 22:03:11.161
+         7          7 INSERT 2026-12-16 22:03:12.900
+         8          8 INSERT 2026-12-16 22:03:12.905
+         9          9 INSERT 2026-12-16 22:03:12.908
+        10         10 INSERT 2026-12-16 22:03:12.912
+        11         11 INSERT 2026-12-16 22:03:12.915
+        12         12 INSERT 2026-12-16 22:03:12.919
+        13         13 INSERT 2026-12-16 22:03:12.923
+        14         14 INSERT 2026-12-16 22:03:12.926
+        15         15 INSERT 2026-12-16 22:03:13.065
+        16         16 INSERT 2026-12-16 22:03:13.397
+        17         16 UPDATE 2026-12-16 22:03:13.404
+
+17 rows selected.
+
+SQL> Disconnected from Oracle AI Database 26ai Free Release 23.26.4.0.0 - Develop, Learn, and Run for Free
+Version 23.26.4.0.0

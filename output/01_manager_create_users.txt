@@ -1,0 +1,77 @@
+
+SQL*Plus: Release 23.26.4.0.0 - Production on Wed Dec 16 22:03:02 2026
+Version 23.26.4.0.0
+
+Copyright (c) 1982, 2026, Oracle.  All rights reserved.
+
+
+Connected to:
+Oracle AI Database 26ai Free Release 23.26.4.0.0 - Develop, Learn, and Run for Free
+Version 23.26.4.0.0
+
+SQL> SET FEEDBACK ON
+SQL> SET TAB OFF
+SQL> SET LINESIZE 200
+SQL> SET PAGESIZE 100
+SQL> 
+SQL> -- What this session can do (it comes from MANAGER_ROLE)
+SQL> COLUMN role      FORMAT A20
+SQL> COLUMN privilege FORMAT A30
+SQL> PROMPT === Roles enabled in this session ===
+=== Roles enabled in this session ===
+SQL> SELECT role FROM session_roles;
+
+ROLE
+--------------------
+MANAGER_ROLE
+
+1 row selected.
+
+SQL> PROMPT === System privileges available in this session ===
+=== System privileges available in this session ===
+SQL> SELECT privilege FROM session_privs ORDER BY privilege;
+
+PRIVILEGE
+------------------------------
+ALTER USER
+CREATE SESSION
+CREATE USER
+GRANT ANY PRIVILEGE
+
+4 rows selected.
+
+SQL> 
+SQL> -- 1) Create the two project users
+SQL> CREATE USER user1 IDENTIFIED BY User1_123 DEFAULT TABLESPACE users;
+
+User created.
+
+SQL> CREATE USER user2 IDENTIFIED BY User2_123 DEFAULT TABLESPACE users;
+
+User created.
+
+SQL> 
+SQL> -- 2) System privileges for USER1, granted directly.
+SQL> --    WITH ADMIN OPTION lets USER1 pass CREATE SESSION on to USER2 (script 03).
+SQL> GRANT CREATE SESSION TO user1 WITH ADMIN OPTION;
+
+Grant succeeded.
+
+SQL> 
+SQL> GRANT CREATE TABLE, CREATE SEQUENCE, CREATE VIEW,
+  2        CREATE PROCEDURE, CREATE TRIGGER
+  3  TO    user1;
+
+Grant succeeded.
+
+SQL> 
+SQL> -- 3) Space for USER1's tables in its default tablespace
+SQL> ALTER USER user1 QUOTA UNLIMITED ON users;
+
+User altered.
+
+SQL> 
+SQL> -- USER2 receives CREATE SESSION from USER1 (ADMIN OPTION demo) and object
+SQL> -- privileges from USER1 (GRANT OPTION demo), so nothing more is granted here.
+SQL> Disconnected from Oracle AI Database 26ai Free Release 23.26.4.0.0 - Develop, Learn, and Run for Free
+Version 23.26.4.0.0
